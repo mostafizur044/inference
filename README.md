@@ -57,20 +57,10 @@ pip install -r requirements.txt
 
 Copy `.env.example` to `.env` and adjust values as needed.
 
+Cross-platform command:
+
 ```bash
-cp .env.example .env
-```
-
-On Windows PowerShell, you can also set runtime values directly:
-
-```powershell
-$env:LLM_BACKEND="transformers"
-$env:TRANSFORMERS_MODEL="distilgpt2"
-$env:INFERENCE_BATCH_SIZE="8"
-$env:INFERENCE_BATCH_WAIT_MS="25"
-$env:INFERENCE_MAX_QUEUE_SIZE="128"
-$env:INFERENCE_REQUEST_TIMEOUT_SECONDS="120"
-$env:INFERENCE_LOG_INTERVAL_SECONDS="10"
+python -c "from pathlib import Path; Path('.env').write_text(Path('.env.example').read_text())"
 ```
 
 ### 3) Run the server
@@ -101,7 +91,6 @@ All configuration is environment-based and `.env` is supported.
 | `INFERENCE_MAX_QUEUE_SIZE` | `128` | Queue capacity before returning 429 |
 | `INFERENCE_REQUEST_TIMEOUT_SECONDS` | `120` | End-to-end request timeout |
 | `INFERENCE_LOG_INTERVAL_SECONDS` | `10` | Periodic service log interval |
-| `HF_HUB_DISABLE_SYMLINKS_WARNING` | `1` (recommended on Windows) | Suppress symlink warning when needed |
 
 Note: On Windows without Developer Mode, Hugging Face cache may warn about symlink limitations. Caching still works.
 
@@ -145,29 +134,12 @@ Basic performance/resource metrics including:
 
 ## Load Testing
 
-The repository includes an integrated k6 script:
+Load testing scripts and OS-specific run commands are documented in `scripts/README.md`.
 
-- `scripts/k6-load-test.js`
+Quick pointer:
 
-Run:
-
-```bash
-k6 run scripts/k6-load-test.js
-```
-
-Override scenario values via env variables, for example:
-
-```bash
-BASE_URL=http://localhost:8000 \
-MAX_TOKENS=128 \
-TIMEOUT_SECONDS=30 \
-STAGE_1_TARGET=5 \
-STAGE_2_TARGET=20 \
-STAGE_3_TARGET=40 \
-STAGE_4_TARGET=60 \
-STAGE_5_TARGET=0 \
-k6 run scripts/k6-load-test.js
-```
+- Native script: `scripts/k6-load-test.js`
+- Optional wrapper: `scripts/run_k6.py`
 
 ## Bruno API Collection
 
@@ -189,7 +161,7 @@ A Bruno collection is available under:
 - `inference/vllm_backend.py` vLLM backend adapter
 - `inference/config.py` environment configuration
 - `inference/errors.py` custom service exceptions
-- `scripts/k6-load-test.js` integrated load test scenario
+- `scripts/README.md` script usage and load-test runbook
 
 
 ## License

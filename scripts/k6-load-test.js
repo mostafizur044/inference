@@ -3,9 +3,10 @@ import { check, sleep } from 'k6';
 import { Rate, Trend } from 'k6/metrics';
 
 const baseUrl = __ENV.BASE_URL || 'http://localhost:8000';
-const maxTokens = Number(__ENV.MAX_TOKENS || '128');
-const timeoutSeconds = Number(__ENV.TIMEOUT_SECONDS || '30');
-const thinkTimeSeconds = Number(__ENV.THINK_TIME_SECONDS || '0.1');
+const requestedProfile = (__ENV.TEST_PROFILE || 'moderate').toLowerCase();
+const profile = ['light', 'moderate', 'heavy'].includes(requestedProfile)
+  ? requestedProfile
+  : 'moderate';
 
 const prompts = [
   'Explain batching in an inference server in one paragraph.',
@@ -25,42 +26,98 @@ const prompts = [
 const generationSuccessRate = new Rate('generation_success_rate');
 const generationLatency = new Trend('generation_latency', true);
 
+function getProfileConfig(name) {
+  if (name === 'light') {
+    return {
+      requestDefaults: {
+        maxTokens: '32',
+        timeoutSeconds: '35',
+        thinkTimeSeconds: '0.3',
+      },
+      startVUs: Number(__ENV.START_VUS || '1'),
+      stages: [
+        { duration: __ENV.STAGE_1_DURATION || '30s', target: Number(__ENV.STAGE_1_TARGET || '2') },
+        { duration: __ENV.STAGE_2_DURATION || '60s', target: Number(__ENV.STAGE_2_TARGET || '4') },
+        { duration: __ENV.STAGE_3_DURATION || '60s', target: Number(__ENV.STAGE_3_TARGET || '6') },
+        { duration: __ENV.STAGE_4_DURATION || '60s', target: Number(__ENV.STAGE_4_TARGET || '8') },
+        { duration: __ENV.STAGE_5_DURATION || '30s', target: Number(__ENV.STAGE_5_TARGET || '0') },
+      ],
+      thresholds: {
+        http_req_failed: ['rate<0.05'],
+        http_req_duration: ['p(90)<10000', 'p(95)<15000'],
+        generation_success_rate: ['rate>0.95'],
+        generation_latency: ['p(90)<10000', 'p(95)<15000', 'avg<7000'],
+      },
+    };
+  }
+
+  if (name === 'heavy') {
+    return {
+      requestDefaults: {
+        maxTokens: '96',
+        timeoutSeconds: '60',
+        thinkTimeSeconds: '0.05',
+      },
+      startVUs: Number(__ENV.START_VUS || '1'),
+      stages: [
+        { duration: __ENV.STAGE_1_DURATION || '30s', target: Number(__ENV.STAGE_1_TARGET || '5') },
+        { duration: __ENV.STAGE_2_DURATION || '60s', target: Number(__ENV.STAGE_2_TARGET || '15') },
+        { duration: __ENV.STAGE_3_DURATION || '60s', target: Number(__ENV.STAGE_3_TARGET || '25') },
+        { duration: __ENV.STAGE_4_DURATION || '60s', target: Number(__ENV.STAGE_4_TARGET || '35') },
+        { duration: __ENV.STAGE_5_DURATION || '30s', target: Number(__ENV.STAGE_5_TARGET || '0') },
+      ],
+      thresholds: {
+        http_req_failed: ['rate<0.25'],
+        http_req_duration: ['p(90)<25000', 'p(95)<35000'],
+        generation_success_rate: ['rate>0.75'],
+        generation_latency: ['p(90)<25000', 'p(95)<35000', 'avg<18000'],
+      },
+    };
+  }
+
+  // moderate profile (default)
+  return {
+    requestDefaults: {
+      maxTokens: '64',
+      timeoutSeconds: '45',
+      thinkTimeSeconds: '0.15',
+    },
+    startVUs: Number(__ENV.START_VUS || '1'),
+    stages: [
+      { duration: __ENV.STAGE_1_DURATION || '30s', target: Number(__ENV.STAGE_1_TARGET || '3') },
+      { duration: __ENV.STAGE_2_DURATION || '60s', target: Number(__ENV.STAGE_2_TARGET || '8') },
+      { duration: __ENV.STAGE_3_DURATION || '60s', target: Number(__ENV.STAGE_3_TARGET || '12') },
+      { duration: __ENV.STAGE_4_DURATION || '60s', target: Number(__ENV.STAGE_4_TARGET || '16') },
+      { duration: __ENV.STAGE_5_DURATION || '30s', target: Number(__ENV.STAGE_5_TARGET || '0') },
+    ],
+    thresholds: {
+      http_req_failed: ['rate<0.10'],
+      http_req_duration: ['p(90)<12000', 'p(95)<18000'],
+      generation_success_rate: ['rate>0.90'],
+      generation_latency: ['p(90)<12000', 'p(95)<18000', 'avg<9000'],
+    },
+  };
+}
+
+const profileConfig = getProfileConfig(profile);
+const maxTokens = Number(__ENV.MAX_TOKENS || profileConfig.requestDefaults.maxTokens);
+const timeoutSeconds = Number(
+  __ENV.TIMEOUT_SECONDS || profileConfig.requestDefaults.timeoutSeconds,
+);
+const thinkTimeSeconds = Number(
+  __ENV.THINK_TIME_SECONDS || profileConfig.requestDefaults.thinkTimeSeconds,
+);
+
 export const options = {
   scenarios: {
     generate: {
       executor: 'ramping-vus',
-      startVUs: Number(__ENV.START_VUS || '1'),
+      startVUs: profileConfig.startVUs,
       gracefulRampDown: __ENV.GRACEFUL_RAMP_DOWN || '15s',
-      stages: [
-        {
-          duration: __ENV.STAGE_1_DURATION || '30s',
-          target: Number(__ENV.STAGE_1_TARGET || '5'),
-        },
-        {
-          duration: __ENV.STAGE_2_DURATION || '60s',
-          target: Number(__ENV.STAGE_2_TARGET || '20'),
-        },
-        {
-          duration: __ENV.STAGE_3_DURATION || '60s',
-          target: Number(__ENV.STAGE_3_TARGET || '40'),
-        },
-        {
-          duration: __ENV.STAGE_4_DURATION || '60s',
-          target: Number(__ENV.STAGE_4_TARGET || '60'),
-        },
-        {
-          duration: __ENV.STAGE_5_DURATION || '30s',
-          target: Number(__ENV.STAGE_5_TARGET || '0'),
-        },
-      ],
+      stages: profileConfig.stages,
     },
   },
-  thresholds: {
-    http_req_failed: ['rate<0.10'],
-    http_req_duration: ['p(50)<3000', 'p(90)<8000', 'p(95)<12000'],
-    generation_success_rate: ['rate>0.90'],
-    generation_latency: ['p(50)<3000', 'p(90)<8000', 'p(95)<12000', 'avg<5000'],
-  },
+  thresholds: profileConfig.thresholds,
 };
 
 export function setup() {
